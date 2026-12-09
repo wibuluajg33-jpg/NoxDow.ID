@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaveClip - Unduh Video & Foto dari Link</title>
+<meta name="description" content="Unduh video dan foto dari TikTok, Instagram, Pinterest, YouTube, dan Facebook hanya dengan menempel link.">
+<style>
+  :root{--bg:#f6f7fb;--card:#fff;--text:#161a23;--muted:#667085;--line:#e4e7ee;--brand:#5b5bf0;--brand2:#8a5cf6;--err:#d92d20;--ok:#079455}
+  @media (prefers-color-scheme:dark){:root{--bg:#0e1118;--card:#171b25;--text:#eef0f6;--muted:#9aa3b5;--line:#272d3b;--err:#f97066;--ok:#47cd89}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:640px;margin:0 auto;padding:28px 16px 48px}
+  h1{font-size:28px;margin:0 0 6px;letter-spacing:-.02em}
+  h1 span{background:linear-gradient(90deg,var(--brand),var(--brand2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  p.sub{margin:0 0 20px;color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+  .chip{font-size:13px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--muted)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+  .row{display:flex;gap:8px}
+  input[type=url]{flex:1;min-width:0;padding:13px 14px;font-size:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text)}
+  input:focus,select:focus{outline:2px solid var(--brand);outline-offset:0}
+  button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:13px 16px;cursor:pointer;color:#fff;background:linear-gradient(90deg,var(--brand),var(--brand2))}
+  button.ghost{background:var(--bg);color:var(--text);border:1px solid var(--line)}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  .go{width:100%;margin-top:10px}
+  #status{margin-top:14px;font-size:14px;min-height:20px}
+  #status.err{color:var(--err)} #status.ok{color:var(--ok)} #status.info{color:var(--muted)}
+  #result{display:none;margin-top:16px}
+  .thumb{width:100%;max-height:320px;object-fit:cover;border-radius:12px;background:var(--bg);display:block}
+  .title{font-weight:600;margin:12px 0 2px;word-break:break-word}
+  .meta{color:var(--muted);font-size:14px;margin-bottom:12px}
+  select{width:100%;padding:12px;font-size:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);margin-bottom:10px}
+  .btns{display:grid;gap:8px}
+  .note{margin-top:22px;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Save<span>Clip</span></h1>
+  <p class="sub">Tempel link, pilih kualitas, lalu unduh. Tanpa tanda air tambahan dari aplikasi.</p>
+
+  <div class="chips"><span class="chip">TikTok</span><span class="chip">Instagram</span><span class="chip">Pinterest</span><span class="chip">YouTube</span><span class="chip">Facebook</span></div>
+
+  <section class="card">
+    <div class="row">
+      <input id="url" type="url" inputmode="url" placeholder="Tempel link di sini…" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="ghost" id="paste" type="button" aria-label="Tempel dari clipboard">Tempel</button>
+    </div>
+    <button class="go" id="go" type="button">Cari Media</button>
+    <div id="status" class="info" role="status" aria-live="polite"></div>
+
+    <div id="result">
+      <img id="thumb" class="thumb" alt="" referrerpolicy="no-referrer">
+      <div id="title" class="title"></div>
+      <div id="meta" class="meta"></div>
+      <select id="quality" aria-label="Kualitas video"></select>
+      <div class="btns" id="btns"></div>
+    </div>
+  </section>
+
+  <p class="note">Gunakan hanya untuk konten milik sendiri atau yang sudah mendapat izin pemiliknya. Menghormati hak cipta dan ketentuan tiap platform adalah tanggung jawab pengguna. Postingan privat tidak dapat diunduh.</p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const statusEl = $('status');
+let current = null;
+
+function setStatus(msg, kind) { statusEl.textContent = msg || ''; statusEl.className = kind || 'info'; }
+function fmtDur(s) { if (!s) return ''; const m = Math.floor(s / 60), r = Math.round(s % 60); return m + ':' + String(r).padStart(2, '0'); }
+
+$('paste').onclick = async () => {
+  try { $('url').value = (await navigator.clipboard.readText()).trim(); $('url').focus(); }
+  catch { setStatus('Tidak bisa membaca clipboard. Tempel manual ke kolom.', 'err'); }
+};
+$('url').addEventListener('keydown', (e) => { if (e.key === 'Enter') analyze(); });
+$('go').onclick = analyze;
+
+async function analyze() {
+  const url = $('url').value.trim();
+  $('result').style.display = 'none';
+  if (!url) return setStatus('Tempel link terlebih dahulu.', 'err');
+  $('go').disabled = true;
+  setStatus('Mencari media…', 'info');
+  try {
+    const r = await fetch('/api/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Gagal membaca link.');
+    current = { url, data };
+    render(data);
+    setStatus('Media ditemukan.', 'ok');
+  } catch (e) {
+    setStatus(e.message, 'err');
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+function render(d) {
+  $('thumb').src = d.thumbnail || '';
+  $('thumb').style.display = d.thumbnail ? 'block' : 'none';
+  $('title').textContent = d.title || '';
+  const btns = $('btns'); btns.innerHTML = '';
+  const q = $('quality'); q.innerHTML = '';
+
+  if (d.type === 'image') {
+    q.style.display = 'none';
+    $('meta').textContent = 'Foto';
+    addBtn('Unduh Foto', `/api/image?id=${encodeURIComponent(d.id)}`);
+  } else {
+    q.style.display = 'block';
+    $('meta').textContent = [d.uploader, fmtDur(d.duration)].filter(Boolean).join(' · ');
+    const best = new Option('Kualitas terbaik', '');
+    q.add(best);
+    (d.heights || []).forEach((h) => q.add(new Option(h + 'p', h)));
+    addBtn('Unduh Video (MP4)', () => `/api/download?kind=video&q=${q.value}&url=${encodeURIComponent(current.url)}`);
+    addBtn('Unduh Audio (MP3)', () => `/api/download?kind=audio&url=${encodeURIComponent(current.url)}`, true);
+  }
+  $('result').style.display = 'block';
+}
+
+function addBtn(label, href, ghost) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = label; if (ghost) b.className = 'ghost';
+  b.onclick = () => download(typeof href === 'function' ? href() : href, b);
+  $('btns').appendChild(b);
+}
+
+async function download(href, btn) {
+  const all = document.querySelectorAll('#btns button');
+  all.forEach((b) => (b.disabled = true));
+  setStatus('Memproses… video panjang bisa memakan waktu beberapa menit.', 'info');
+  try {
+    const r = await fetch(href);
+    if (!r.ok) {
+      let m = 'Gagal mengunduh.';
+      try { m = (await r.json()).error || m; } catch {}
+      throw new Error(m);
+    }
+    const blob = await r.blob();
+    const cd = r.headers.get('content-disposition') || '';
+    const name = (cd.match(/filename="([^"]+)"/) || [])[1] || 'download';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    setStatus('Selesai! Cek folder unduhan Anda.', 'ok');
+  } catch (e) {
+    setStatus(e.message, 'err');
+  } finally {
+    all.forEach((b) => (b.disabled = false));
+  }
+}
+</script>
+</body>
+</html>
